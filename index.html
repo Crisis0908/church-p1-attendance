@@ -1,0 +1,878 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="light">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+    <title>2027 1교구 출석부</title>
+    <link rel="manifest" href="./manifest.json?v=1.0.0" />
+    <link rel="icon" type="image/png" sizes="48x48" href="./icons/favicon.png?v=1.0.0" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=1.0.0" />
+    <link rel="shortcut icon" href="./icons/favicon.ico?v=1.0.0" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=1.0.0" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="stylesheet" href="./css/style.css?v=1.0.0" />
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js" defer></script>
+</head>
+
+<body>
+    <!-- 상단 고정 헤더 -->
+    <header class="app-header">
+        <div class="header-top">
+            <div class="brand">
+                <span class="brand-mark" aria-hidden="true">1</span>
+                <h1>2027 1교구 출석부</h1>
+                <span id="headerRoleBadge" class="badge badge-muted">미연결</span>
+            </div>
+            <div class="header-actions">
+                <button id="btnToggleTheme" class="btn btn-ghost btn-sm" type="button" aria-label="테마 전환">다크 모드</button>
+                <button id="btnRefresh" class="btn btn-ghost btn-sm" type="button">새로고침</button>
+                <button id="btnOpenAuth" class="btn btn-ghost btn-sm" type="button">코드/계정</button>
+            </div>
+        </div>
+
+        <!-- 권한별 메인 탭 -->
+        <nav class="tab-bar" role="tablist">
+            <button id="tabBtnCheck" class="tab-btn active" data-tab="check" role="tab" type="button">1. 출석체크</button>
+            <button id="tabBtnReport" class="tab-btn" data-tab="report" role="tab" type="button">2. 현황 · 리포트</button>
+            <button id="tabBtnAdmin" class="tab-btn master-only hidden" data-tab="admin" role="tab" type="button">3. 명단
+                · 코드관리</button>
+        </nav>
+    </header>
+
+    <main class="container">
+        <!-- ======================================================================
+         TAB 1: 출석체크 (구역 임원 · 마스터 관리자)
+         ====================================================================== -->
+        <section id="tab-check" class="tab-panel active">
+            <!-- 모임 4부문 전환 & 날짜/월 선택 카드 -->
+            <div class="card session-card">
+                <div class="meeting-type-row">
+                    <div class="segmented segmented-full" id="meetingTypeGroup" role="group" aria-label="모임 부문 선택">
+                        <button type="button" class="seg-btn active" data-meeting="SUN">주일예배</button>
+                        <button type="button" class="seg-btn" data-meeting="WED">수요예배</button>
+                        <button type="button" class="seg-btn" data-meeting="ZONE">구역모임</button>
+                        <button type="button" class="seg-btn" data-meeting="JO">조모임</button>
+                    </div>
+                </div>
+
+                <div class="session-summary-bar">
+                    <div class="session-summary-left">
+                        <!-- 주일/수요: 날짜 선택 + 1주 이동 -->
+                        <div id="datePickerCluster" class="session-picker-cluster">
+                            <button id="btnPrevSession" class="btn btn-outline btn-sm btn-icon" type="button"
+                                aria-label="이전 모임">◀</button>
+                            <input id="sessionDate" class="date-input-compact" type="date" aria-label="예배 날짜" />
+                            <button id="btnNextSession" class="btn btn-outline btn-sm btn-icon" type="button"
+                                aria-label="다음 모임">▶</button>
+                            <span id="sessionDayBadge" class="tag tag-day">일요일</span>
+                        </div>
+
+                        <!-- 구역모임/조모임: 월 선택 -->
+                        <div id="monthPickerCluster" class="session-picker-cluster hidden">
+                            <button id="btnPrevMonth" class="btn btn-outline btn-sm btn-icon" type="button"
+                                aria-label="이전 달">◀</button>
+                            <select id="sessionMonthSelect" class="select-compact" aria-label="모임 월 선택"></select>
+                            <button id="btnNextMonth" class="btn btn-outline btn-sm btn-icon" type="button"
+                                aria-label="다음 달">▶</button>
+                        </div>
+
+                        <div id="sessionSummaryMeta" class="session-meta-pills"></div>
+                    </div>
+
+                    <div class="session-summary-actions">
+                        <button id="btnResetSession" class="btn btn-danger-outline btn-sm master-only hidden"
+                            type="button">기록 초기화</button>
+                        <button id="btnToggleSessionPanel" class="btn btn-outline btn-sm master-only hidden"
+                            type="button" aria-expanded="false">
+                            일정 설정 ▾
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 마스터 전용 일정 설정 서랍 (휴회 · 특별행사 · 분모 반영) -->
+                <div id="sessionDetailDrawer" class="session-drawer master-only hidden">
+                    <div class="form-grid-3">
+                        <label class="field">
+                            <span>일정 유형</span>
+                            <select id="sessionType">
+                                <option value="정규">정규</option>
+                                <option value="휴회">휴회</option>
+                                <option value="특별행사">특별행사</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>행사 · 비고</span>
+                            <input id="sessionNote" type="text" placeholder="예: 하계수양회, 설날 명절, 대전도집회" />
+                        </label>
+                        <div class="field field-inline-checks">
+                            <label class="toggle-label">
+                                <input id="sessionCountInRate" type="checkbox" checked />
+                                <span>대표 출석률 분모 반영</span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 마스터 전용: 1교구 4개 구역 입력 현황판 (타일 클릭으로 즉시 구역 전환) -->
+            <div id="masterZoneProgressCard" class="card master-progress-card master-only hidden">
+                <div class="section-head compact-head">
+                    <div class="master-progress-title">
+                        <h3>1교구 4개 구역 입력 현황</h3>
+                        <span id="zoneProgressSummaryBadge" class="badge badge-muted">0/4구역 완료</span>
+                    </div>
+                    <div class="segmented" id="masterZoneScopeGroup" role="group" aria-label="관리자 조회 구역">
+                        <button type="button" class="seg-btn active" data-zone="ALL">전체</button>
+                        <button type="button" class="seg-btn" data-zone="11">11구역</button>
+                        <button type="button" class="seg-btn" data-zone="12">12구역</button>
+                        <button type="button" class="seg-btn" data-zone="13">13구역</button>
+                        <button type="button" class="seg-btn" data-zone="14">14구역</button>
+                    </div>
+                </div>
+                <div id="masterZoneProgressGrid" class="zone-progress-grid"></div>
+            </div>
+
+            <!-- 현재 체크 대상 구역 진행률 배너 -->
+            <div id="checkProgressBanner" class="card progress-banner">
+                <div class="progress-banner-top">
+                    <div class="progress-banner-title">
+                        <span id="checkZoneTag" class="tag tag-zone">1교구</span>
+                        <strong id="checkScopeTitle">출석부 불러오는 중...</strong>
+                    </div>
+                    <span id="checkProgressText" class="progress-text">0 / 0명 체크 (0%)</span>
+                </div>
+                <div class="progress-track" aria-hidden="true">
+                    <div id="checkProgressFill" class="progress-fill" style="width: 0%"></div>
+                </div>
+            </div>
+
+            <!-- 구역모임 · 조모임 전용: 구역별 모임 날짜 메모 (선택 항목) -->
+            <div id="zoneDateMemoCard" class="card date-memo-card hidden">
+                <div class="date-memo-row">
+                    <label class="field date-memo-field">
+                        <span id="zoneDateMemoLabel">구역모임 날짜 메모 (선택)</span>
+                        <input id="inputMeetingDateMemo" type="text"
+                            placeholder="예: 1/17(일) 오후, 1/15(목) 오전 등 (비워 두어도 저장 가능)" />
+                    </label>
+                </div>
+                <p id="zoneDateMemoHint" class="muted"></p>
+            </div>
+
+            <!-- 실시간 출석 상태 카운터 & 빠른 필터 4종 -->
+            <div class="stats-strip stats-strip-4" id="liveStatsStrip" role="group" aria-label="출석 상태별 빠른 필터">
+                <button type="button" class="stat-pill stat-present" data-status-filter="출석">
+                    <span>출석</span><strong id="cntPresent">0</strong>
+                </button>
+                <button type="button" class="stat-pill stat-late" data-status-filter="지각">
+                    <span>지각</span><strong id="cntLate">0</strong>
+                </button>
+                <button type="button" class="stat-pill stat-absent" data-status-filter="결석">
+                    <span>결석</span><strong id="cntAbsent">0</strong>
+                </button>
+                <button type="button" class="stat-pill stat-unmarked" data-status-filter="미체크">
+                    <span>미체크</span><strong id="cntUnmarked">0</strong>
+                </button>
+            </div>
+
+            <!-- 상태 필터 활성화 안내 바 -->
+            <div id="activeFilterBar" class="active-filter-bar hidden">
+                <span id="activeFilterLabel"></span>
+                <button id="btnClearStatusFilter" class="btn btn-outline btn-sm" type="button">필터 해제</button>
+            </div>
+
+            <!-- 부서 필터 · 정렬 · 초성 검색 · 일괄 결석 툴바 -->
+            <div class="toolbar">
+                <div class="segmented" id="checkDeptFilter" role="group" aria-label="부서 필터">
+                    <button type="button" class="seg-btn active" data-dept="전체">전체</button>
+                    <button type="button" class="seg-btn" data-dept="봉">봉사회</button>
+                    <button type="button" class="seg-btn" data-dept="어">어머니회</button>
+                    <button type="button" class="seg-btn" data-dept="은">은장회</button>
+                    <button type="button" class="seg-btn" data-dept="청년계">청년회(계)</button>
+                    <button type="button" class="seg-btn" data-dept="대">대학부</button>
+                </div>
+
+                <div class="segmented" id="sortOrderGroup" aria-label="명단 정렬 기준">
+                    <button type="button" class="seg-btn active" data-sort="order_asc">기본순</button>
+                    <button type="button" class="seg-btn" data-sort="dept_asc">부서순</button>
+                    <button type="button" class="seg-btn" data-sort="name_asc">가나다</button>
+                </div>
+
+                <input id="memberSearchInput" class="search-input" type="search" placeholder="이름 또는 초성 검색 (예: ㄱㅂㄱ)" />
+
+                <label class="toggle-label compact">
+                    <input id="showInactiveToggle" type="checkbox" />
+                    <span>비활동·병중 포함</span>
+                </label>
+
+                <button id="btnBulkAbsentUnmarked" class="btn btn-outline btn-sm" type="button">미체크 일괄 결석</button>
+            </div>
+
+            <!-- 성도 출석 카드 리스트 (출석/지각/결석 3버튼 + 간단 메모) -->
+            <div id="memberCardList" class="member-sections"></div>
+
+            <!-- 하단 고정 저장 · 최종 마감 바 -->
+            <div class="sticky-footer">
+                <div class="sticky-footer-inner">
+                    <span id="dirtyBadge" class="badge badge-muted">변경사항 없음</span>
+                    <div class="footer-actions">
+                        <button id="btnSaveAttendance" class="btn btn-primary" type="button">우리 구역 저장</button>
+                        <button id="btnFinalizeSession" class="btn btn-success master-only hidden" type="button">세션 최종
+                            마감</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ======================================================================
+         TAB 2: 현황 · 리포트 (1교구 전체 — 6개 계정 전원 열람 가능)
+         ====================================================================== -->
+        <section id="tab-report" class="tab-panel">
+            <div class="subtab-bar" id="reportSubTabBar" role="tablist">
+                <button type="button" class="subtab-btn active" data-subtab="session">세션 현황 · 그래프</button>
+                <button type="button" class="subtab-btn" data-subtab="monthly">월별 출결표 (엑셀형)</button>
+                <button type="button" class="subtab-btn" data-subtab="personal">개인별 누적 · 심방</button>
+            </div>
+
+            <!-- 서브 패널 1: 세션 현황 · 4구역 현황판 · 부서 집계 · 3종 차트 -->
+            <div id="reportPanelSession">
+                <div class="card report-controls">
+                    <div class="report-controls-left">
+                        <label class="field-inline">
+                            <span>모임</span>
+                            <select id="reportMeetingTypeFilter">
+                                <option value="ALL" selected>전체 모임</option>
+                                <option value="SUN">주일예배</option>
+                                <option value="WED">수요예배</option>
+                                <option value="ZONE">구역모임</option>
+                                <option value="JO">조모임</option>
+                            </select>
+                        </label>
+                        <label class="field-inline">
+                            <span>조회 세션</span>
+                            <select id="reportSessionSelect"></select>
+                        </label>
+                        <label class="field-inline">
+                            <span>추이 구간</span>
+                            <select id="trendRangeSelect">
+                                <option value="8" selected>최근 8회</option>
+                                <option value="16">최근 16회</option>
+                                <option value="0">전체 누적</option>
+                            </select>
+                        </label>
+                        <label class="toggle-label compact">
+                            <input id="pngForceLightToggle" type="checkbox" checked />
+                            <span>밝은 배경 PNG</span>
+                        </label>
+                    </div>
+                    <div class="report-controls-right">
+                        <button id="btnCopySummaryReport" class="btn btn-primary btn-sm" type="button">요약 복사</button>
+                        <button id="btnCopyDetailReport" class="btn btn-outline btn-sm" type="button">상세 명단 복사</button>
+                        <button id="btnDownloadPng" class="btn btn-success btn-sm" type="button">PNG 저장</button>
+                    </div>
+                </div>
+
+                <!-- PNG 캡처 영역 -->
+                <div id="reportCaptureArea" class="capture-surface">
+                    <div class="report-banner">
+                        <div>
+                            <h2 id="reportTitle">2027 1교구 출석 보고서</h2>
+                            <p id="reportSubtitle" class="muted"></p>
+                        </div>
+                        <div class="kpi-row">
+                            <div class="kpi-box kpi-site"><span>대표 출석 (출석+지각)</span><strong
+                                    id="kpiRecognized">-</strong></div>
+                            <div class="kpi-box kpi-late"><span>정시 · 지각</span><strong id="kpiPresentLate">-</strong>
+                            </div>
+                            <div class="kpi-box kpi-absent"><span>결석</span><strong id="kpiAbsent">-</strong></div>
+                            <div class="kpi-box kpi-zone"><span>구역 입력</span><strong id="kpiZoneDone">-</strong></div>
+                        </div>
+                    </div>
+
+                    <!-- 1교구 4개 구역별 현황판 -->
+                    <div class="report-board-section">
+                        <div class="section-head compact-head">
+                            <h3>구역별 출석 현황 (11~14구역)</h3>
+                            <span id="reportBoardMeta" class="muted">대표 출석률 = (출석+지각) ÷ 대상 활동 총원</span>
+                        </div>
+                        <div id="reportZoneBoard" class="report-zone-grid"></div>
+                    </div>
+
+                    <!-- 부서 계층별 출석 현황표 (청년회 전체 = 일반청년 + 대학부) -->
+                    <div class="report-board-section">
+                        <div class="section-head compact-head">
+                            <h3>부서 · 성별 출석 현황</h3>
+                            <span class="muted">청년회(계) = 일반청년 + 대학부</span>
+                        </div>
+                        <div id="reportDeptTableWrap" class="table-wrap"></div>
+                    </div>
+
+                    <!-- Chart.js 3종 차트 -->
+                    <div class="chart-grid">
+                        <div class="card chart-card">
+                            <h3>1. 당일 출석 상태 분포</h3>
+                            <div class="chart-wrap"><canvas id="chartStatusDonut"></canvas></div>
+                        </div>
+                        <div class="card chart-card">
+                            <h3>2. 구역별 총원 vs 대표 출석</h3>
+                            <div class="chart-wrap"><canvas id="chartZoneBar"></canvas></div>
+                        </div>
+                        <div class="card chart-card chart-wide">
+                            <h3>3. 1교구 출석 추이 (구역별 누적 막대 · 대표 출석률)</h3>
+                            <div class="chart-wrap chart-wrap-tall"><canvas id="chartSessionTrend"></canvas></div>
+                        </div>
+                    </div>
+
+                    <!-- 구역별 출석·결석 명단 및 메모 기록 카드 -->
+                    <div class="roster-report-grid" id="reportNameCards"></div>
+                </div>
+
+                <!-- 카카오톡 공유용 텍스트 미리보기 -->
+                <div class="card">
+                    <div class="section-head">
+                        <div>
+                            <h3>카카오톡 공유용 텍스트 미리보기</h3>
+                            <p class="muted">교구·구역 임원 단톡방에 바로 붙여넣을 수 있는 보고서입니다.</p>
+                        </div>
+                        <div class="segmented" id="reportPreviewModeGroup">
+                            <button type="button" class="seg-btn active" data-mode="summary">구역 요약</button>
+                            <button type="button" class="seg-btn" data-mode="detail">전체 상세</button>
+                        </div>
+                    </div>
+                    <pre id="reportTextPreview" class="report-pre"></pre>
+                </div>
+            </div>
+
+            <!-- 서브 패널 2: 월별 출결표 (기존 2026 엑셀 양식 — 지연 로딩) -->
+            <div id="reportPanelMonthly" class="hidden">
+                <div class="card report-controls">
+                    <div class="report-controls-left">
+                        <label class="field-inline">
+                            <span>조회 월</span>
+                            <select id="matrixMonthSelect"></select>
+                        </label>
+                        <label class="field-inline">
+                            <span>구역</span>
+                            <select id="matrixZoneSelect">
+                                <option value="ALL">1교구 전체</option>
+                                <option value="11">11구역</option>
+                                <option value="12">12구역</option>
+                                <option value="13">13구역</option>
+                                <option value="14">14구역</option>
+                            </select>
+                        </label>
+                        <button id="btnReloadMatrix" class="btn btn-outline btn-sm" type="button">조회</button>
+                    </div>
+                    <div class="report-controls-right">
+                        <button id="btnExportMatrixCsv" class="btn btn-success btn-sm" type="button">엑셀 CSV 저장</button>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="section-head compact-head">
+                        <div>
+                            <h3 id="matrixTableTitle">월별 구역 출결표</h3>
+                            <p class="muted">표기: <strong>출석(2)</strong> · <strong>지각(1)</strong> ·
+                                <strong>결석(0)</strong> · 좌우 스크롤 시 이름 열 고정
+                            </p>
+                        </div>
+                        <span id="matrixInfoBadge" class="badge badge-muted">대기 중</span>
+                    </div>
+                    <div id="monthlyMatrixWrap" class="matrix-scroll-wrap">
+                        <div class="muted">월별 출결표를 불러오는 중입니다...</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 서브 패널 3: 개인별 누적 · 장기결석 심방 현황 (지연 로딩) -->
+            <div id="reportPanelPersonal" class="hidden">
+                <div class="card report-controls">
+                    <div class="report-controls-left">
+                        <div class="period-control-group">
+                            <span class="field-inline"><span>기간</span></span>
+                            <div class="segmented" id="personalPeriodUnitGroup" role="group" aria-label="기간 단위 선택">
+                                <button type="button" class="seg-btn active" data-unit="year">년</button>
+                                <button type="button" class="seg-btn" data-unit="quarter">분기</button>
+                                <button type="button" class="seg-btn" data-unit="month">월</button>
+                            </div>
+                            <label class="field-inline">
+                                <select id="personalPeriodValueSelect" aria-label="세부 기간 선택"></select>
+                            </label>
+                        </div>
+
+                        <label class="field-inline">
+                            <span>모임</span>
+                            <select id="personalMeetingTypeSelect">
+                                <option value="ALL" selected>전체 모임</option>
+                                <option value="SUN">주일예배</option>
+                                <option value="WED">수요예배</option>
+                                <option value="ZONE">구역모임</option>
+                                <option value="JO">조모임</option>
+                            </select>
+                        </label>
+
+                        <label class="field-inline">
+                            <span>구역</span>
+                            <select id="personalZoneSelect">
+                                <option value="ALL">1교구 전체</option>
+                                <option value="11">11구역</option>
+                                <option value="12">12구역</option>
+                                <option value="13">13구역</option>
+                                <option value="14">14구역</option>
+                            </select>
+                        </label>
+
+                        <label class="field-inline">
+                            <span>정렬</span>
+                            <select id="personalSortSelect">
+                                <option value="rate_desc" selected>출석률 높은 순</option>
+                                <option value="recognized_desc">대표 출석 많은 순</option>
+                                <option value="present_desc">정시 출석 많은 순</option>
+                                <option value="consec_desc">주일 연속결석 많은 순 (심방)</option>
+                                <option value="zone_asc">구역 · 기본순</option>
+                                <option value="name_asc">가나다순</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div class="report-controls-right">
+                        <button id="btnReloadPersonal" class="btn btn-outline btn-sm" type="button">다시 집계</button>
+                        <button id="btnCopyPersonalStats" class="btn btn-primary btn-sm" type="button">집계 복사</button>
+                        <button id="btnExportPersonalCsv" class="btn btn-success btn-sm" type="button">CSV 저장</button>
+                    </div>
+                </div>
+
+                <!-- 1교구 누적 요약 · 심방 관심 하이라이트 3카드 -->
+                <div id="personalHighlightCards" class="award-grid-3"></div>
+
+                <div class="card">
+                    <div class="section-head">
+                        <div>
+                            <h3>개인별 누적 출석 현황</h3>
+                            <p id="personalSessionInfo" class="muted">대표 출석률 = (출석+지각) ÷ 개인별 대상 정규 모임 수</p>
+                        </div>
+                        <span id="personalSessionCountBadge" class="badge badge-muted">기준 0회</span>
+                    </div>
+
+                    <div class="toolbar">
+                        <div class="segmented" id="personalDeptFilter">
+                            <button type="button" class="seg-btn active" data-dept="전체">전체</button>
+                            <button type="button" class="seg-btn" data-dept="봉">봉사회</button>
+                            <button type="button" class="seg-btn" data-dept="어">어머니회</button>
+                            <button type="button" class="seg-btn" data-dept="은">은장회</button>
+                            <button type="button" class="seg-btn" data-dept="청년계">청년회(계)</button>
+                            <button type="button" class="seg-btn" data-dept="대">대학부</button>
+                        </div>
+                        <input id="personalSearchInput" class="search-input" type="search" placeholder="이름 또는 초성 검색" />
+                        <label class="toggle-label compact">
+                            <input id="personalConsecOnlyToggle" type="checkbox" />
+                            <span>주일 3주↑ 결석만</span>
+                        </label>
+                        <label class="toggle-label compact">
+                            <input id="personalShowInactiveToggle" type="checkbox" />
+                            <span>비활동 포함</span>
+                        </label>
+                    </div>
+
+                    <div id="personalStatsList" class="personal-stats-list">
+                        <div class="muted">개인별 누적 통계를 불러오는 중입니다...</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ======================================================================
+         TAB 3: 마스터 전용 명단 · 코드관리
+         ====================================================================== -->
+        <section id="tab-admin" class="tab-panel master-only">
+            <div class="subtab-bar" id="adminSubTabBar" role="tablist">
+                <button type="button" class="subtab-btn active" data-subtab="members">
+                    성도 명단 <span id="adminMemberCountBadge" class="badge badge-muted">0</span>
+                </button>
+                <button type="button" class="subtab-btn" data-subtab="officers">
+                    임원 코드 <span id="adminOfficerCountBadge" class="badge badge-muted">0</span>
+                </button>
+            </div>
+
+            <!-- 서브 패널 1: 성도 명단 관리 -->
+            <div id="adminPanelMembers" class="card">
+                <div class="section-head">
+                    <div>
+                        <h3>1교구 성도 명단 관리 (Members)</h3>
+                        <p class="muted">과거 출석 기록 보존을 위해 행 삭제 대신 <strong>숨김(비활성)</strong> 또는 상태 변경(전출·병중 등)을 권장합니다.</p>
+                    </div>
+                    <button id="btnNewMember" class="btn btn-primary btn-sm" type="button">+ 성도 추가</button>
+                </div>
+
+                <div class="toolbar">
+                    <div class="segmented" id="adminZoneFilter">
+                        <button type="button" class="seg-btn active" data-zone="전체">전체</button>
+                        <button type="button" class="seg-btn" data-zone="11">11구역</button>
+                        <button type="button" class="seg-btn" data-zone="12">12구역</button>
+                        <button type="button" class="seg-btn" data-zone="13">13구역</button>
+                        <button type="button" class="seg-btn" data-zone="14">14구역</button>
+                    </div>
+
+                    <select id="adminDeptFilter" class="select-compact" aria-label="부서 필터">
+                        <option value="전체">전체 부서</option>
+                        <option value="봉">봉사회</option>
+                        <option value="어">어머니회</option>
+                        <option value="은">은장회</option>
+                        <option value="청년계">청년회(계: 청+대)</option>
+                        <option value="청">청년회(일반)</option>
+                        <option value="대">대학부</option>
+                    </select>
+
+                    <select id="adminStatusFilter" class="select-compact" aria-label="활성 상태 필터">
+                        <option value="전체">전체 상태</option>
+                        <option value="활동">활동만</option>
+                        <option value="비활동">비활동 · 숨김</option>
+                    </select>
+
+                    <input id="adminMemberSearch" class="search-input" type="search" placeholder="성도 이름 또는 초성 검색" />
+                </div>
+
+                <div class="table-wrap">
+                    <table class="data-table responsive-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>이름</th>
+                                <th>구역</th>
+                                <th>B/S</th>
+                                <th>부서</th>
+                                <th>상태</th>
+                                <th>활성</th>
+                                <th>관리</th>
+                            </tr>
+                        </thead>
+                        <tbody id="adminMembersBody"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- 서브 패널 2: 임원 고유 코드 관리 (6계정) -->
+            <div id="adminPanelOfficers" class="card hidden">
+                <div class="section-head">
+                    <div>
+                        <h3>임원 권한 · 고유 코드 관리 (Officers)</h3>
+                        <p class="muted">고유 코드는 중복될 수 없으며, 활성 마스터 관리자(MASTER_ADMIN)는 최소 1명 이상 유지됩니다.</p>
+                    </div>
+                    <button id="btnNewOfficer" class="btn btn-primary btn-sm" type="button">+ 계정/코드 추가</button>
+                </div>
+                <div class="table-wrap">
+                    <table class="data-table responsive-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>이름 · 직책</th>
+                                <th>권한</th>
+                                <th>담당 구역</th>
+                                <th>고유 코드</th>
+                                <th>활성</th>
+                                <th>관리</th>
+                            </tr>
+                        </thead>
+                        <tbody id="adminOfficersBody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- ======================================================================
+       모달 1: 초간단 임원 고유 코드 로그인
+       ====================================================================== -->
+    <div id="authModal" class="modal-backdrop hidden" aria-hidden="true">
+        <div class="modal-card">
+            <div class="section-head">
+                <h2>1교구 출석부 인증</h2>
+                <button id="btnCloseAuthModal" class="btn btn-ghost btn-sm" type="button">닫기</button>
+            </div>
+            <p class="muted">배부받은 <strong>고유 코드</strong>를 입력하세요. 구역 임원은 담당 구역 출석부로, 열람 계정은 1교구 현황 화면으로 바로 이동합니다.</p>
+            <form id="authForm" class="stack">
+                <label class="field">
+                    <span>임원 고유 코드</span>
+                    <div class="password-row">
+                        <input id="inputAccessCode" type="password" autocomplete="off" required
+                            placeholder="고유 코드 입력" />
+                        <button id="btnToggleCodeVis" class="btn btn-outline btn-sm" type="button">보기</button>
+                    </div>
+                </label>
+
+                <div class="section-head" style="margin-bottom:0; align-items:center;">
+                    <label class="toggle-label">
+                        <input id="chkRememberCode" type="checkbox" checked />
+                        <span>이 기기에 코드 유지 (공용 PC는 해제)</span>
+                    </label>
+                    <button id="btnClearSavedCode" class="btn btn-danger-outline btn-sm" type="button">코드 삭제</button>
+                </div>
+
+                <!-- 일반 임원 오조작 방지 접이식 서버 설정 -->
+                <details id="advancedServerDetails" class="advanced-details">
+                    <summary>고급 서버 설정 (최초 세팅 · 관리자용)</summary>
+                    <div class="stack" style="margin-top: 10px;">
+                        <label class="field">
+                            <span>Apps Script 웹 앱 URL (/exec)</span>
+                            <input id="inputGasUrl" type="url"
+                                placeholder="https://script.google.com/macros/s/.../exec" />
+                        </label>
+                        <div style="display:flex; justify-content:flex-end;">
+                            <button id="btnTestPing" class="btn btn-outline btn-sm" type="button">서버 연결 테스트</button>
+                        </div>
+                    </div>
+                </details>
+
+                <div class="modal-actions">
+                    <button id="btnAuthSubmit" class="btn btn-primary" type="submit" style="width:100%;">접속하기</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ======================================================================
+       모달 2: 세션 최종 마감 확인 (마스터 전용 · 4구역 미입력 이중 잠금)
+       ====================================================================== -->
+    <div id="finalizeModal" class="modal-backdrop hidden" aria-hidden="true">
+        <div class="modal-card">
+            <div class="section-head">
+                <h2>1교구 세션 최종 마감</h2>
+                <button id="btnCloseFinalizeModal" class="btn btn-ghost btn-sm" type="button">닫기</button>
+            </div>
+            <div id="finalizeSummaryText" class="finalize-summary-box"></div>
+            <div id="finalizeZoneProgressBox" class="finalize-zone-box"></div>
+
+            <!-- 미입력 구역 존재 시 빨간 경고 및 이중 확인 -->
+            <div id="finalizeWarningBanner" class="reset-warning-box hidden">
+                <strong>미입력 구역 확인 필요</strong>
+                <p id="finalizeWarningText" class="muted" style="margin-top:4px;"></p>
+                <label class="toggle-label" style="margin-top:8px;">
+                    <input id="finalizePendingConfirmChk" type="checkbox" />
+                    <span>미입력 구역이 있음을 확인했으며 최종 마감을 진행합니다.</span>
+                </label>
+            </div>
+
+            <p id="finalizeUnmarkedInfo" class="muted"></p>
+            <label class="toggle-label finalize-option">
+                <input id="finalizeAutoMarkAbsent" type="checkbox" checked />
+                <span>미체크 대상 성도를 일괄 <strong>결석(0)</strong>으로 자동 확정</span>
+            </label>
+            <p class="muted">마감 후 수정이 필요하면 다시 저장하고 재마감해도 해당 세션 행만 갱신됩니다.</p>
+
+            <div class="modal-actions">
+                <button id="btnCancelFinalize" class="btn btn-outline" type="button">취소</button>
+                <button id="btnConfirmFinalize" class="btn btn-success" type="button">최종 마감 및 보고서 확정</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ======================================================================
+       모달 3: 선택한 세션 기록 초기화 (마스터 전용)
+       ====================================================================== -->
+    <div id="resetModal" class="modal-backdrop hidden" aria-hidden="true">
+        <div class="modal-card">
+            <div class="section-head">
+                <h2>선택한 세션 기록 초기화</h2>
+                <button id="btnCloseResetModal" class="btn btn-ghost btn-sm" type="button">닫기</button>
+            </div>
+            <div id="resetSummaryBox" class="reset-warning-box"></div>
+            <p class="muted">
+                이 세션의 출석 로그 · 구역/세션 요약 · 일정 정보와 로컬 임시 저장만 삭제됩니다.<br />
+                <strong>다른 날짜·모임 기록과 성도 명단 · 임원 코드는 유지됩니다.</strong>
+            </p>
+            <label class="toggle-label finalize-option">
+                <input id="resetConfirmCheckbox" type="checkbox" />
+                <span id="resetConfirmLabel">해당 세션 기록만 삭제하는 것을 확인했습니다.</span>
+            </label>
+            <div class="modal-actions">
+                <button id="btnCancelReset" class="btn btn-outline" type="button">취소</button>
+                <button id="btnConfirmReset" class="btn btn-danger" type="button" disabled>이 세션 초기화</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ======================================================================
+       모달 4: 성도별 간단 메모 입력 (빠른 상용구 칩 포함)
+       ====================================================================== -->
+    <div id="memoModal" class="modal-backdrop hidden" aria-hidden="true">
+        <div class="modal-card">
+            <div class="section-head">
+                <h2 id="memoModalTitle">간단 메모</h2>
+                <button id="btnCloseMemoModal" class="btn btn-ghost btn-sm" type="button">닫기</button>
+            </div>
+            <p class="muted">출석 · 지각 · 결석 어떤 상태에서든 특이사항 메모를 자유롭게 남길 수 있습니다.</p>
+            <div id="memoQuickChips" class="chip-grid">
+                <button type="button" class="quick-chip" data-memo="병중">병중</button>
+                <button type="button" class="quick-chip" data-memo="출장">출장</button>
+                <button type="button" class="quick-chip" data-memo="가족일정">가족일정</button>
+                <button type="button" class="quick-chip" data-memo="타교회">타교회</button>
+                <button type="button" class="quick-chip" data-memo="수양회">수양회</button>
+                <button type="button" class="quick-chip" data-memo="전출">전출</button>
+            </div>
+            <label class="field">
+                <span>간단 메모 내용</span>
+                <input id="memoTextInput" type="text" maxlength="80" placeholder="예: 몸살, 타지역 출장, 1부 예배 참석 등" />
+            </label>
+            <div class="modal-actions">
+                <button id="btnClearMemo" class="btn btn-outline" type="button">비우기</button>
+                <button id="btnApplyMemo" class="btn btn-primary" type="button">적용</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ======================================================================
+       모달 5: 성도 추가/수정 (마스터 전용)
+       ====================================================================== -->
+    <div id="memberModal" class="modal-backdrop hidden" aria-hidden="true">
+        <div class="modal-card">
+            <div class="section-head">
+                <h2 id="memberModalTitle">성도 추가</h2>
+                <button id="btnCloseMemberModal" class="btn btn-ghost btn-sm" type="button">닫기</button>
+            </div>
+            <form id="memberForm" class="stack">
+                <input id="mfMemberId" type="hidden" />
+                <div class="form-grid-2">
+                    <label class="field">
+                        <span>이름 *</span>
+                        <input id="mfName" type="text" required placeholder="홍길동" />
+                    </label>
+                    <label class="field">
+                        <span>구역 *</span>
+                        <select id="mfZoneId" required>
+                            <option value="11">11구역</option>
+                            <option value="12">12구역</option>
+                            <option value="13">13구역</option>
+                            <option value="14">14구역</option>
+                        </select>
+                    </label>
+                </div>
+                <div class="form-grid-2">
+                    <label class="field">
+                        <span>성별 (B/S) *</span>
+                        <select id="mfGender" required>
+                            <option value="B">B (형제)</option>
+                            <option value="S">S (자매)</option>
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>부서 *</span>
+                        <select id="mfDept" required>
+                            <option value="봉">봉사회</option>
+                            <option value="어">어머니회</option>
+                            <option value="은">은장회</option>
+                            <option value="청">청년회 (일반)</option>
+                            <option value="대">대학부 (대학선교부)</option>
+                        </select>
+                    </label>
+                </div>
+                <div class="form-grid-2">
+                    <label class="field">
+                        <span>소속 상태 *</span>
+                        <select id="mfMemberStatus" required>
+                            <option value="활동">활동</option>
+                            <option value="장기결석">장기결석</option>
+                            <option value="병중">병중</option>
+                            <option value="군입대">군입대</option>
+                            <option value="휴회">휴회</option>
+                            <option value="전출">전출</option>
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>등록일</span>
+                        <input id="mfJoinedAt" type="date" value="2027-01-03" />
+                    </label>
+                </div>
+                <div class="form-grid-2">
+                    <label class="field">
+                        <span>정렬 순서 (비우면 자동)</span>
+                        <input id="mfSortOrder" type="number" placeholder="예: 1131" />
+                    </label>
+                    <label class="toggle-label align-end">
+                        <input id="mfActive" type="checkbox" checked />
+                        <span>활성 (출석부 표시)</span>
+                    </label>
+                </div>
+                <label class="field">
+                    <span>기본 비고 (선택)</span>
+                    <input id="mfNote" type="text" placeholder="예: 2027 구역 개편 이동, 새신자 등" />
+                </label>
+                <div class="modal-actions">
+                    <button id="btnCancelMember" class="btn btn-outline" type="button">취소</button>
+                    <button class="btn btn-primary" type="submit">저장</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ======================================================================
+       모달 6: 임원 권한 · 고유 코드 추가/수정 (마스터 전용)
+       ====================================================================== -->
+    <div id="editOfficerModal" class="modal-backdrop hidden" aria-hidden="true">
+        <div class="modal-card">
+            <div class="section-head">
+                <h2 id="editOfficerModalTitle">임원 · 코드 추가</h2>
+                <button id="btnCloseEditOfficerModal" class="btn btn-ghost btn-sm" type="button">닫기</button>
+            </div>
+            <form id="editOfficerForm" class="stack">
+                <input id="ofOfficerId" type="hidden" />
+                <div class="form-grid-2">
+                    <label class="field">
+                        <span>이름 / 계정명 *</span>
+                        <input id="ofName" type="text" required placeholder="예: 11구역 임원" />
+                    </label>
+                    <label class="field">
+                        <span>직책 · 설명</span>
+                        <input id="ofTitle" type="text" placeholder="예: 11구역 출석 담당" />
+                    </label>
+                </div>
+                <div class="form-grid-2">
+                    <label class="field">
+                        <span>권한 *</span>
+                        <select id="ofRole">
+                            <option value="ZONE_OFFICER">구역 임원 (담당 구역 체크)</option>
+                            <option value="VIEWER">열람 전용 (1교구 현황만)</option>
+                            <option value="MASTER_ADMIN">마스터 관리자 (전체 관리)</option>
+                        </select>
+                    </label>
+                    <label id="ofZoneFieldWrap" class="field">
+                        <span>담당 구역</span>
+                        <select id="ofAssignedZone">
+                            <option value="">(없음 - 전체/열람)</option>
+                            <option value="11">11구역</option>
+                            <option value="12">12구역</option>
+                            <option value="13">13구역</option>
+                            <option value="14">14구역</option>
+                        </select>
+                    </label>
+                </div>
+                <div class="form-grid-2">
+                    <label class="field">
+                        <span>고유 코드 (4자리 이상) *</span>
+                        <input id="ofAccessCode" type="text" minlength="4" required placeholder="예: Z11-8421" />
+                    </label>
+                    <label class="toggle-label align-end">
+                        <input id="ofActive" type="checkbox" checked />
+                        <span>활성 계정</span>
+                    </label>
+                </div>
+                <div class="modal-actions">
+                    <button id="btnCancelEditOfficer" class="btn btn-outline" type="button">취소</button>
+                    <button class="btn btn-primary" type="submit">저장</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 로딩 오버레이 & 토스트 -->
+    <div id="loadingOverlay" class="loading-overlay hidden">
+        <div class="spinner"></div>
+        <span id="loadingText">구글 시트 동기화 중...</span>
+    </div>
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <script type="module" src="./js/app.js?v=1.0.0"></script>
+</body>
+
+</html>
